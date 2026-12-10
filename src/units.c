@@ -139,6 +139,27 @@ int units_draw_cities(const World *w, const MapView *mv, unsigned char *dst, int
 	return n;
 }
 
+/* the country whose stability medallion lies under map point (x, y), -1 none: the same capitals as
+ * units_draw_cities, the medallion's frame rectangle (the exe's hit test of the map object: NIEPEWNE) */
+int units_stab_at(const World *w, const MapView *mv, int mx, int my, int sw, int sh)
+{
+	const Sprite *st = spr_named("gfx/map/units/t-stability.spr");
+	int c, z;
+	if (!st) return -1;
+	z = zsh(mv);
+	for (c = 0; c < w->ncountry; c++) {
+		int p = w->country[c].capital, x, y;
+		const Province *pv;
+		if (p <= 0 || p >= w->nprov) continue;
+		pv = &w->prov[p];
+		if (pv->owner != c || pv->terrain >= 5 || (pv->population <= 0 && !pv->tp) || HIDDEN(w, p)) continue;
+		if (!mv_to_screen(mv, pv->city_x, pv->city_y, &x, &y) || x < -64 || y < -64 || x > sw + 64 || y > sh + 64) continue;
+		x -= st->ox >> z; y -= st->oy >> z;
+		if (mx >= x && mx < x + (st->w >> z) && my >= y && my < y + (st->h >> z)) return c;
+	}
+	return -1;
+}
+
 /* sieges on the map: the siege tower (T-ARMY A-SIEGETOWER) at the besieged city */
 int units_draw_sieges(const World *w, const MapView *mv, const Military *m, unsigned char *dst, int pitch, int sw, int sh)
 {

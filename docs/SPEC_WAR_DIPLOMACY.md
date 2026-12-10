@@ -500,6 +500,13 @@ this matches d4 × 0.2 × 0.2 and d5 × 0.5 × 0.2.)
 
 Same shape with the naval slider, NAVAL.csv Morale, policy term `0x42ba00` = 0.1 × |d5| when d5 < 0
 (naval end of the slider, readme "only beneficiary"), Defender of the Faith +0.15, clamp 0.5 .. 7.
+Read again 2026-12-10 (`0x438850..0x4389dd`): the naval maintenance level is country+0x12c8, and the
+religion Morale, the `(MIL − 5) × 0.0625` term and the ×0.5 after a bankruptcy are there too, exactly
+as on land.
+
+The army window's morale tooltip (`0x4f7220`, ANW_MORALE_DRO) lists the tech level's Morale, religion,
+the maintenance level as it is (not the factor), the policy term and the monarch term; DRO2 prints the
+constant 0.15 for the Defender of the Faith (also for armies), DRO3 "x0.50" after a bankruptcy.
 
 ### 8.3 Current morale
 

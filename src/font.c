@@ -82,11 +82,23 @@ int font_load_euf(Font *f, const char *path)
 static int g_pen_y = -1, g_pen_w = -1;
 void font_set_code_pens(int yellow, int white) { g_pen_y = yellow; g_pen_w = white; }
 static int is_code(const char *s) { return (unsigned char)s[0] == 0xA7 && (s[1] == 'Y' || s[1] == 'W'); }
+/* cp1252 punctuation the game's texts use (LU_ATTRITION_I3 "\x96%d Province Supply") that a font without the
+ * glyph draws as its ASCII twin: en / em dash, curly quotes */
+static unsigned char fb(const Font *f, unsigned char ch)
+{
+	if (ch >= f->first && ch - f->first < f->count && f->adv[ch] > 1) return ch;   /* an empty glyph has advance 1 */
+	switch (ch) {
+	case 0x96: case 0x97: return '-';
+	case 0x91: case 0x92: return '\'';
+	case 0x93: case 0x94: return '"';
+	}
+	return ch;
+}
 
 int font_width(const Font *f, const char *s)
 {
 	int w = 0;
-	for (; *s; s++) { if (is_code(s)) { s++; continue; } w += f->adv[(unsigned char)*s]; }
+	for (; *s; s++) { if (is_code(s)) { s++; continue; } w += f->adv[fb(f, (unsigned char)*s)]; }
 	return w;
 }
 
@@ -126,7 +138,7 @@ int font_draw(const Font *f, unsigned char *dst, int pitch, int w, int h, int x,
 		g_fp[g_fpn].s[k] = 0; g_fpn++;
 	}
 	for (; *s; s++) {
-		unsigned char ch = (unsigned char)*s;
+		unsigned char ch = fb(f, (unsigned char)*s);
 		int c = ch - f->first, gx, gy;
 		if (is_code(s)) {
 			int np = s[1] == 'Y' ? g_pen_y : g_pen_w;

@@ -102,6 +102,10 @@ static MilBattleView g_tip_bv; static int g_tip_bv_on, g_tip_gauge;
 static UiPeace g_tip_pw; static int g_tip_pw_on;
 static const World *g_tip_world;
 static UiPurchase g_tip_pu; static EconGoods g_tip_res; static int g_tip_res_on, g_tip_res_id;
+static int g_mor_tip_on; static char g_mor_tip[400];   /* the army window's morale help is on screen; its delayed text */
+static int g_hp_on, g_hp_prov; static const char *g_hp_sup, *g_hp_att;   /* the foreign province window: its province, supply / attrition help */
+static char g_attr_tip[400];   /* the army's attrition help (LU_ATTRITION_I*) */
+static int g_unit_tip_on, g_unit_tip_naval, g_unit_tip_rk;   /* the army / fleet window is on screen: navy?, its rank.bmp frame */
 static Sprite g_track, g_knob;
 static int g_bud_koff, g_bud_kw, g_bud_kh;   /* the budget knobs as last drawn: y offset in the track, size */
 static void ui_free_lazy(void);
@@ -123,9 +127,19 @@ static int nearest(const unsigned char *pal, int r, int g, int b)
 	return best;
 }
 
+static void (*g_ui_log)(const char *);
+void ui_set_logger(void (*f)(const char *)) { g_ui_log = f; }
+static void miss(const char *path)                 /* an image that is not in the data: logged once per load */
+{
+	char m[128];
+	if (!g_ui_log) return;
+	snprintf(m, sizeof m, "ui: image not found: %s", path);
+	g_ui_log(m);
+}
+
 static void load(Sprite *s, Pak *gfx, const char *path, const unsigned char *inv, int frames)
 {
-	if (sprite_from_bmp(s, gfx, path, inv, frames, g_scale)) memset(s, 0, sizeof *s);
+	if (sprite_from_bmp(s, gfx, path, inv, frames, g_scale)) { memset(s, 0, sizeof *s); miss(path); }
 }
 
 int ui_init(Pak *gfx, Pak *text, const unsigned char *pal, const unsigned char *inv, int sw, int sh)
@@ -357,6 +371,7 @@ static const Sprite *cached(const char *path, int frames)
 	if (free_slot < 0) return NULL;
 	snprintf(g_cache[free_slot].path, sizeof g_cache[free_slot].path, "%s", path);
 	g_cache[free_slot].state = sprite_from_bmp(&g_cache[free_slot].s, g_gfx, path, g_inv, frames, g_scale) == 0 ? 1 : -1;
+	if (g_cache[free_slot].state < 0) miss(path);
 	return g_cache[free_slot].state > 0 ? &g_cache[free_slot].s : NULL;
 }
 
@@ -522,7 +537,7 @@ void ui_draw(unsigned char *dst, int pitch, const World *w, const UiState *st)
 	char s[64];
 	int i;
 	/* sidebar (§2.1) */
-	g_npiw = 0; g_tip_bv_on = g_tip_pw_on = 0; memset(g_ucmd, 0, sizeof g_ucmd); g_sbtn = 0; g_pu_on = 0; g_rel_on = 0; g_lo_on = 0; g_vas_on = 0; g_cow_vas = 0; g_tip_res_on = 0; g_bud_on = 0; g_dom_on = 0;
+	g_npiw = 0; g_tip_bv_on = g_tip_pw_on = 0; memset(g_ucmd, 0, sizeof g_ucmd); g_sbtn = 0; g_pu_on = 0; g_rel_on = 0; g_lo_on = 0; g_vas_on = 0; g_cow_vas = 0; g_tip_res_on = 0; g_bud_on = 0; g_dom_on = 0; g_mor_tip_on = 0; g_unit_tip_on = 0; g_hp_on = 0;
 	put(&g_header, 0, dst, pitch, 0, 0);
 	if (st->infowin == UI_IW_BUDGET && st->budget) budget_draw(dst, pitch, st);
 	else if (st->infowin == UI_IW_FINANCE) finance_draw(dst, pitch, st);
@@ -625,7 +640,7 @@ void ui_draw(unsigned char *dst, int pitch, const World *w, const UiState *st)
 	else if (st->infowin != UI_IW_PROVINCE) {      /* HEAD_* title + the country (0x5171cb, 0x5185c0) */
 		static const char *head[9] = { NULL, "HEAD_BUD", "HEAD_DOMESTIC", NULL, "HEAD_FIN", "MILLAND", "MILNAVAL", "HEAD_CIW", "HEAD_DIP" };
 		const char *h = st->infowin == UI_IW_MISSIONS ? text_get("HEAD_MIS") : st->infowin >= 0 && st->infowin < 9 && head[st->infowin] ? text_get(head[st->infowin]) : "";
-		if (st->player >= 0) text_fit(dst, pitch, S(112), S(70), text_get(w->country[st->player].tag), g_pen_black);
+		if (st->player >= 0) text_fit(dst, pitch, S(112), S(70), text_get(w->country[st->infowin == UI_IW_COUNTRY && st->cw_country >= 0 ? st->cw_country : st->player].tag), g_pen_black);   /* 0x5171b6: the shown country */
 		text_fit(dst, pitch, S(112), S(84), h, g_pen_black);
 	}
 	else if (st->selected > 0 && st->selected < w->nprov) {
@@ -1256,7 +1271,7 @@ static void country_draw(unsigned char *dst, int pitch, const World *w, const Ui
 	if (!g_iwc.w) {
 		load(&g_iwc, g_gfx, "gfx/interface/iw_country.bmp", g_inv, 1);
 		load(&g_religions, g_gfx, "gfx/interface/religions.bmp", g_inv, 11);
-		load(&g_relbtn, g_gfx, "gfx/interface/button area/btn_religion_shield.bmp", g_inv, 4);
+		load(&g_relbtn, g_gfx, "gfx/interface/btn_religion_shield.bmp", g_inv, 4);   /* the exe's path (it never loaded from button area\) */
 		load(&g_icon3[0], g_gfx, "gfx/interface/icon_diplomatic.bmp", g_inv, 1);
 		load(&g_icon3[1], g_gfx, "gfx/interface/icon_admin.bmp", g_inv, 1);
 		load(&g_icon3[2], g_gfx, "gfx/interface/icon_military.bmp", g_inv, 1);
@@ -1265,14 +1280,14 @@ static void country_draw(unsigned char *dst, int pitch, const World *w, const Ui
 	g_cow_vas = st->nvas > 0;                          /* COW_VASSAL "Create Vassal" (112,117), when there is a candidate (0x43d020) */
 	if (g_cow_vas) { ev_load(); text_btn_c(dst, pitch, IW_X(112), IW_Y(117), text_get("COW_VASSAL")); }
 	if (st->player < 0) return;
-	c = &w->country[st->player];
+	c = &w->country[st->cw_country >= 0 ? st->cw_country : st->player];
 	text_at(&g_f24, g_have_f24, dst, pitch, IW_X(112), IW_Y(13), text_get(c->tag), g_pen_gold, 1);
+	put(&g_relbtn, 0, dst, pitch, IW_X(22), IW_Y(54));   /* the two button frames first, the shield and the faith on top */
+	put(&g_relbtn, 0, dst, pitch, IW_X(162), IW_Y(54));
 	snprintf(v, sizeof v, "gfx/map/shields/small/smallshield_%s.bmp", c->tag);
 	if ((s = cached(v, 4)) != NULL && s->w) put(s, 0, dst, pitch, IW_X(28), IW_Y(63));
 	else { snprintf(v, sizeof v, "gfx/map/shields/shield_%s.bmp", ftag(w, (int)(c - w->country))); if ((s = cached(v, 4)) != NULL) put(s, 0, dst, pitch, IW_X(28), IW_Y(63)); }
-	put(&g_relbtn, 0, dst, pitch, IW_X(22), IW_Y(54));
 	put(&g_religions, religion_frame(world_name(w, c->religion) ? world_name(w, c->religion) : ""), dst, pitch, IW_X(172), IW_Y(61));
-	put(&g_relbtn, 0, dst, pitch, IW_X(162), IW_Y(54));
 	if (st->rank > 0) { snprintf(v, sizeof v, "#%d", st->rank); text_at(&g_f14, g_have_f14, dst, pitch, IW_X(112), IW_Y(61), v, g_pen_white, 1); }
 	snprintf(v, sizeof v, "%ld", c->vp); text_at(&g_fside, g_have_fside, dst, pitch, IW_X(112), IW_Y(94), v, g_pen_white, 1);
 	text_at(&g_fside, g_have_fside, dst, pitch, IW_X(112), IW_Y(148), text_get((int)(c - w->country) == w->emperor ? "COWEMP" : "COWMONARCH"), g_pen_gold, 1);   /* 0x43ce10 */
@@ -1339,6 +1354,7 @@ static void hprov_draw(unsigned char *dst, int pitch, const World *w, const UiSt
 		if (!g_religions.w) load(&g_religions, g_gfx, "gfx/interface/religions.bmp", g_inv, 11);
 	}
 	put(&g_iwh, 0, dst, pitch, 0, S(103));
+	g_hp_on = 1; g_hp_prov = id; g_tip_world = w; g_hp_sup = st->hp_supply_tip; g_hp_att = st->hp_attr_tip;
 	text_at(&g_fside, g_have_fside, dst, pitch, IW_X(112), IW_Y(21), p->name ? p->name : "", g_pen_gold, 1);
 	if ((s = small_shield(w, p->controller)) != NULL) put(s, 0, dst, pitch, IW_X(24), IW_Y(19));
 	if ((s = small_shield(w, p->owner)) != NULL) put(s, 0, dst, pitch, IW_X(172), IW_Y(19));
@@ -2446,7 +2462,7 @@ static void unit_panel_load(int tech)
 		load(&g_numframe, g_gfx, "gfx/interface/reorganisation/numberframe.bmp", g_inv, 1);
 		load(&g_mbar, g_gfx, "gfx/interface/reorganisation/morale_bar.bmp", g_inv, 1);
 		load(&g_mstat, g_gfx, "gfx/interface/reorganisation/moralestatusbar.bmp", g_inv, 1);
-		load(&g_rank, g_gfx, "gfx/interface/reorganisation/rank.bmp", g_inv, 7);
+		load(&g_rank, g_gfx, "gfx/interface/rank.bmp", g_inv, 7);   /* the exe's path (not reorganisation\, where nothing is found) */
 		load(&g_profbig, g_gfx, "gfx/interface/profbig.bmp", g_inv, 2);                 /* 0 explorer, 1 conquistador */
 		load(&g_rankframe, g_gfx, "gfx/interface/reorganisation/rankframe.bmp", g_inv, 1);
 		for (i = 0; i < 4; i++) { snprintf(p, sizeof p, "gfx/interface/reorganisation/%s.bmp", st[i]); load(&g_stat[i], g_gfx, p, g_inv, 1); }
@@ -2520,6 +2536,8 @@ static void unit_draw(unsigned char *dst, int pitch, const World *w, const UiSta
 			                m >= 1500 ? "DISCIPLINED" : m >= 750 ? "WEAK" : m >= 250 ? "BREAKING" : "PANIC";
 			text_at(&g_f14, g_have_f14, dst, pitch, IW_X(152), IW_Y(39), text_get(k), g_pen_gold, 1);
 		}
+		g_mor_tip_on = 1;                             /* the morale help (ANW_MORALE_IRO / DRO) */
+		snprintf(g_mor_tip, sizeof g_mor_tip, "%s", st->army_moraletip ? st->army_moraletip : "");
 	}
 	put(&g_nameframe, 0, dst, pitch, IW_X(44), IW_Y(58));
 	/* the leader block (0x4f7c4b..0x4f7f00): the attached leader, else the unit's built-in one (0x48c040) */
@@ -2534,12 +2552,14 @@ static void unit_draw(unsigned char *dst, int pitch, const World *w, const UiSta
 		/* rank -> rank.bmp frame (0x4f7ca2): 0 -> 1 (0 for type 4), 1 -> 2, 2 -> 3, 3 -> 4, under 25 -> 5, else 6 */
 		rk = r <= 0 ? 1 : r == 1 ? 2 : r == 2 ? 3 : r == 3 ? 4 : r < 25 ? 5 : 6;
 		put(&g_rank, rk, dst, pitch, IW_X(18), IW_Y(58));
+		g_unit_tip_on = 1; g_unit_tip_naval = naval; g_unit_tip_rk = rk;   /* the unit window's help texts (0x4f6e40 / 0x4f7220) */
 		if (lu && lu->l_id) prof = lu->l_type == 2 ? 1 : lu->l_type == 3 ? 0 : -1;
 		if (nu && nu->l_id && nu->l_type != 1) prof = 0;
 		if (prof >= 0) { put(&g_rankframe, 0, dst, pitch, IW_X(142), IW_Y(58)); put(&g_profbig, prof, dst, pitch, IW_X(142), IW_Y(58)); }
 	}
-	put(&g_attr, st->attrition > 0 ? 1 : 0, dst, pitch, IW_X(170), IW_Y(72));   /* frame by level: NIEPEWNE */
-	snprintf(s, sizeof s, "%ld", st->attrition); text_at(&g_f14, g_have_f14, dst, pitch, IW_X(190), IW_Y(72), s, g_pen_white, 1);
+	put(&g_attr, st->attr_frame, dst, pitch, IW_X(170), IW_Y(72));   /* 0x4f81ca */
+	snprintf(g_attr_tip, sizeof g_attr_tip, "%s", !naval && st->army_attrtip ? st->army_attrtip : "");
+	snprintf(s, sizeof s, "%ld", st->unit_attr); text_at(&g_f14, g_have_f14, dst, pitch, IW_X(190), IW_Y(72), s, g_pen_white, 1);
 	if (!has_leader) {	/* the built-in leader's values */
 		stat_icon(dst, pitch, 0, 18, 38, st->dl_move); stat_icon(dst, pitch, 1, 56, 84, st->dl_fire);
 		stat_icon(dst, pitch, 2, 94, 122, st->dl_shock); stat_icon(dst, pitch, 3, 130, 150, naval ? 0 : st->dl_siege);
@@ -2935,6 +2955,72 @@ int ui_window_tip(int x, int y, char *t1, int n1, char *t2, int n2)
 			snprintf(kk, sizeof kk, "POLICYDESC_%d", i); snprintf(t2, n2, "%s", text_get(kk));
 			return 100 + i;
 		}
+	}
+	if (g_mor_tip_on && IN(112, 14, 80, 40)) {         /* the morale block (label, bar, word around x 152; the exe's element +0x114, rect NIEPEWNE) */
+		snprintf(t1, n1, "%s", text_get("ANW_MORALE_IRO"));
+		snprintf(t2, n2, "%s", g_mor_tip);
+		return 90;
+	}
+	if (g_hp_on && g_tip_world && g_hp_prov > 0 && g_hp_prov < g_tip_world->nprov && g_tip_world->prov[g_hp_prov].owner >= 0) {
+		/* the foreign province window (0x5022a0 instant, 0x5025b0 delayed); rows by window y, x past 66 (0x50242b) */
+		const World *w = g_tip_world;
+		const Province *p = &w->prov[g_hp_prov];
+		const Sprite *sh;
+		int ry = y - IW_Y(0), rx = x - IW_X(0);
+		char k[64];
+		if (p->controller >= 0 && (sh = small_shield(w, p->controller)) != NULL && IN(24, 19, sh->w, sh->h)) {
+			snprintf(t1, n1, text_get("HPCONI1"), text_get(w->country[p->controller].tag)); snprintf(t2, n2, "%s", text_get("HPCONI2")); return 100;
+		}
+		if ((sh = small_shield(w, p->owner)) != NULL && IN(172, 19, sh->w, sh->h)) {
+			snprintf(t1, n1, text_get("HPOWNI1"), text_get(w->country[p->owner].tag)); snprintf(t2, n2, "%s", text_get("HPOWNI2")); return 101;
+		}
+		if (g_religions.w && IN(28, 100, g_religions.w, g_religions.h)) {
+			snprintf(k, sizeof k, "%s", world_name(w, p->religion) ? world_name(w, p->religion) : "");
+			snprintf(t1, n1, text_get("HPREL_IRO"), text_get(k)); snprintf(t2, n2, "%s", text_get("HPREL_DRO")); return 102;
+		}
+		if (g_cot.w && IN(24, 150, g_cot.w, g_cot.h)) { snprintf(t1, n1, text_get("HPCOTINFO"), p->name ? p->name : ""); return 103; }
+		if (g_anim_value.w && IN(16, 205, g_anim_value.w, g_anim_value.h)) { snprintf(t1, n1, text_get("HPTAXINFO"), p->name ? p->name : ""); return 104; }
+		{	const Sprite *rs = cached("gfx/interface/piw/buildings/resource.bmp", 21);
+			if (rs && rs->w && world_name(w, p->goods) && IN(16, 258, rs->w, rs->h)) {
+				snprintf(k, sizeof k, "%s", world_name(w, p->goods));
+				snprintf(t1, n1, text_get("HPINFOABOUT"), text_get(k)); return 105;
+			}
+		}
+		if (rx > S(66) && rx < S(224)) {
+#define RY(a, b) (ry > S(a) && ry < S(b))
+			if (RY(54, 68)) { snprintf(t1, n1, "%s", text_get("HPPOPI1")); snprintf(t2, n2, "%s", text_get("HPPOPI2")); return 106; }
+			if (RY(96, 112)) { snprintf(t1, n1, "%s", text_get("HPFORTI1")); snprintf(t2, n2, "%s", text_get("HPFORTI2")); return 107; }
+			if (RY(68, 82)) { snprintf(t1, n1, text_get("HPREVOLT"), p->name ? p->name : ""); return 108; }
+			if (RY(82, 96)) { snprintf(t1, n1, "%s", text_get("HPWMANPW_I")); return 109; }
+			if (RY(110, 125)) { snprintf(t1, n1, "%s", text_get("HPSUPPLY_IRO")); snprintf(t2, n2, "%s", g_hp_sup ? g_hp_sup : ""); return 110; }
+			if (RY(124, 138)) { snprintf(t1, n1, "%s", g_hp_att ? g_hp_att : ""); return 111; }
+#undef RY
+		}
+	}
+	if (g_unit_tip_on) {                               /* the army / fleet window (0x4f6e40 instant, 0x4f7220 delayed) */
+#define INS(x0, y0, s) ((s)->w && x >= IW_X(x0) && x < IW_X(x0) + (s)->w && y >= IW_Y(y0) && y < IW_Y(y0) + (s)->h)
+		static const char *rk[2][7] = {                /* rank.bmp frame -> text (jump tables 0x4f7204 army, 0x4f71e8 navy) */
+			{ "RANKKING", "RANKFMARSHAL", "RANKMARSHAL", "RANKGENERAL", "RANKCOLONEL", "RANKMAJOR", "RANKCAPTAIN" },
+			{ "RANKKING", "RANKLADMIRAL", "RANKADMIRAL", "RANKVADMIRAL", "RANKRADMIRAL", "RANKCOMMODORE", "RANKSEACAPTAIN" } };
+		static const int sx[4] = { 18, 56, 94, 130 };
+		static const char *sk[4][2][2] = {             /* maneuver, fire, shock, siege: { land, naval } x { _I, _D } */
+			{ { "UNITMANUEVER1", "UNITMANUEVER2" }, { "UNITMANUEVER1", "UNITMANUEVER2" } },
+			{ { "UNITLANDFIRE1", "UNITLANDFIRE2" }, { "UNITNAVALFIRE1", "UNITNAVALFIRE2" } },
+			{ { "UNITLANDSHOCK1", "UNITLANDSHOCK2" }, { "UNITNAVALSHOCK1", "UNITNAVALSHOCK2" } },
+			{ { "UNITSIEGE1", "UNITSIEGE2" }, { "UNITSIEGE1", "UNITSIEGE2" } } };
+		const Sprite *wt = g_unit_tip_naval ? &g_shipload : &g_weight;
+		int i, nv = g_unit_tip_naval != 0;
+		if (INS(18, 58, &g_rank) && g_unit_tip_rk >= 0 && g_unit_tip_rk < 7) { snprintf(t1, n1, "%s", text_get(rk[nv][g_unit_tip_rk])); return 91; }
+		if (INS(44, 58, &g_nameframe)) { snprintf(t1, n1, "%s", text_get("UNITLEADERNAME")); return 92; }
+		for (i = 0; i < 4; i++) if (INS(sx[i], 86, &g_stat[i])) {
+			snprintf(t1, n1, "%s", text_get(sk[i][nv][0])); snprintf(t2, n2, "%s", text_get(sk[i][nv][1])); return 93 + i;
+		}
+		if (g_attr_tip[0] && INS(170, 72, &g_attr)) { snprintf(t1, n1, "%s", g_attr_tip); return 98; }
+		if (wt->w && x >= IW_X(206) - wt->w && x < IW_X(206) && y >= IW_Y(86) && y < IW_Y(86) + wt->h) {
+			snprintf(t1, n1, "%s", text_get(nv ? "UNITNAVALWEIGHT1" : "UNITLANDWEIGHT1")); snprintf(t2, n2, "%s", text_get(nv ? "UNITNAVALWEIGHT2" : "UNITLANDWEIGHT2"));
+			return 97;
+		}
+#undef INS
 	}
 	if (g_bud_on) {                                    /* budget buttons: TWR_* (0x51c90e..0x51c9ff) */
 		int h = ui_budget_btn_hit(x, y);

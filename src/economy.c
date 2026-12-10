@@ -1006,6 +1006,7 @@ static void country_month(Economy *e, int c)
 			long ml = UC(9) * inf / 120 + UC(21) * cav / 120 + UC(30) * art * 1000 / 1200;
 			long mn = UC(50) * ws * 1000 / 480 + UC(10) * gal * 1000 / 480 + UC(15) * tr * 1000 / 480;
 			ml = ml * (1000 - ce->maint_cut[0]) / 1000; mn = mn * (1000 - ce->maint_cut[1]) / 1000;
+			co->mlevel[0] = (short)(1000 - ce->maint_cut[0]); co->mlevel[1] = (short)(1000 - ce->maint_cut[1]);
 			if (co->human || w->opt_diff + 2 < 1) {      /* the over-limit surcharge (§6.2): humans (or all when D < 1) */
 				long troops = inf + cav + 100 * art, over = troops - econ_support_limit(e, c);
 				if (over > 0 && troops > 0) {               /* unitCost x slider x (class / troops) x excess / 24, excess = over / 1000 */
@@ -1410,6 +1411,7 @@ void econ_restore(Economy *e, const SNode *root)
 		ce->lock = (unsigned char)(script_int(n, "lk", 0) & 63);
 		ce->maint_cut[0] = ce->maint_cut[1] = 0;
 		if (ints(script_get(n, "mc"), v, 2) == 2) for (k = 0; k < 2; k++) ce->maint_cut[k] = (short)(v[k] < 0 ? 0 : v[k] > 500 ? 500 : v[k]);
+		for (k = 0; k < 2; k++) e->w->country[c].mlevel[k] = (short)(1000 - ce->maint_cut[k]);
 		m = ints(script_get(n, "loans"), v, 10);
 		for (k = 0, ce->nloans = 0; k + 1 < m; k += 2) { ce->loan_m[ce->nloans] = v[k]; ce->loan_due[ce->nloans] = v[k + 1]; ce->loan_rate[ce->nloans] = 10; ce->nloans++; }
 		m = ints(script_get(n, "lr"), v, 5);
@@ -1467,6 +1469,7 @@ void econ_set_maint_level(Economy *e, int c, int naval, int level_m)
 	if (level_m < 500) level_m = 500;
 	if (level_m > 1000) level_m = 1000;
 	e->c[c].maint_cut[naval ? 1 : 0] = (short)(1000 - level_m);
+	e->w->country[c].mlevel[naval ? 1 : 0] = (short)level_m;   /* for the maximum morale (military.c) */
 }
 
 /* trade / production efficiency of a country, x1000 (the same figures the monthly economy uses) */

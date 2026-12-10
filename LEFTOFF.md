@@ -1,6 +1,17 @@
 # LEFTOFF — hand-off (read first)
 
-## 2026-11-13 — 0.3.0 out; native MorphOS PPC build works (not released yet)
+## 2026-12-11 — 0.3.2 released (pk8.sh; lha with eu2 + eu2_mos)
+
+Done: tooltips (morale, stability medallion, unit window, army attrition, foreign province window),
+rank.bmp / btn_religion_shield.bmp paths, attrition fixes (PROGRESS 2026-12-10 night 1-3). The Stop hook
+is paused (C:\temp\amiga_eu2\HOOK_PAUSE.txt, the user's request). Next candidates: the PIWINC_* tax /
+trade breakdowns (both province windows), the fleet attrition help (NU_ATTRITION_*, 0x489078), the
+end-of-game VP screen (docs/SPEC_FINAL_VP.md).
+
+## 2026-12-10 — 0.3.1 out (lha holds eu2 + eu2_mos); pack with pk7.sh. If the MorphOS lab boots slowly,
+run-test.ps1's `Start-Sleep 100` is too short (use a temporary copy with 220).
+
+## 2026-11-13 — 0.3.0 out; native MorphOS PPC build works
 
 - GitHub: 0.3.0 released (3x5 CC0 face at 640x480). Local dev: b11ea71 adds eu2_mos (native PPC).
 - Build PPC: `wsl -d Ubuntu-24 -u root -- sh /mnt/c/temp/amiga_eu2/mos.sh` -> `C:\temp\amiga_eu2\mos\`.

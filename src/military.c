@@ -5,6 +5,7 @@
 #include "military.h"
 #include "buildings.h"
 #include "script.h"
+#include "calendar.h"
 
 #define MAXLEV 64
 #define MAXB   64
@@ -379,15 +380,35 @@ static const LandLev *lev_of(const Military *m, int c)
 
 static long unit_men(const LandUnit *u) { return u->infantry + u->cavalry + 100 * u->artillery; }
 
-/* §8.1 maximum land morale x1000 (maintenance 1.0, no monarch: MIL 3, no Defender of the Faith) */
+/* the terms both maximum morales share (0x438690 / 0x438850): (maintenance + 1) x 0.5 x the tech level's
+ * Morale + 0.5 + religion Morale + (MIL - 5) x 0.0625 (MIL 3 without a monarch); the caller adds its
+ * policy term and Defender of the Faith, then this_bankrupt() halves it within 5 years of a bankruptcy */
+static long morale_base(const Military *m, int c, int naval, long tech)
+{
+	const Country *co = &m->w->country[c];
+	long lvl = co->mlevel[naval] > 0 ? co->mlevel[naval] : 1000, M;
+	int r = co->religion >= 0 && co->religion < MAX_NAMES ? m->rel_of_name[co->religion] : -1;
+	M = (lvl + 1000) * tech / 2000 + 500;
+	if (r >= 0) M += m->rel_morale[r];
+	M += ((co->m_mil ? co->m_mil : 3) - 5) * 625 / 10;
+	return M;
+}
+
+static long morale_bankrupt(const Military *m, int c, long M)
+{
+	const Country *co = &m->w->country[c];
+	if (co->bankrupt_day > 0 && cal_day(m->w->now.year, m->w->now.month, m->w->now.day) < co->bankrupt_day + 5L * 360) M /= 2;   /* country+0xe9c + 5 years */
+	return M;
+}
+
+/* §8.1 maximum land morale x1000 */
 static long max_morale(const Military *m, int c)
 {
 	const Country *co = &m->w->country[c];
-	long M = lev_of(m, c)->morale + 500 - 125;
-	int r = co->religion >= 0 && co->religion < MAX_NAMES ? m->rel_of_name[co->religion] : -1;
-	if (r >= 0) M += m->rel_morale[r];
+	long M = morale_base(m, c, 0, lev_of(m, c)->morale);
 	M += 40 * (co->policy[4] - 5) + (co->policy[5] > 5 ? 100 * (co->policy[5] - 5) : 0) + 50 * (co->policy[6] - 5) - 50 * (co->policy[7] - 5);
 	if (co->defender) M += 500;                                /* Defender of the Faith +0.5 (0x438690) */
+	M = morale_bankrupt(m, c, M);
 	if (M < 750) M = 750;
 	if (M > 7000) M = 7000;
 	return M;
@@ -403,14 +424,16 @@ static const NavLev *nlev_of(const Military *m, int c)
 	return &m->nlv[t];
 }
 
-/* §8.2: the same shape as the land one with NAVAL.csv Morale; the Land/Naval policy at its naval end
- * +0.1 a step, Defender of the Faith +0.15; 0.5 .. 7 (the maintenance term as on land: NIEPEWNE) */
+/* §8.2 (0x438850): the same shape as the land one - naval maintenance (+0x12c8), NAVAL.csv Morale,
+ * religion and MIL as on land; the Land/Naval policy at its naval end +0.1 a step, Defender of the
+ * Faith +0.15; halved after a bankruptcy; 0.5 .. 7 */
 static long nmax_morale(const Military *m, int c)
 {
 	const Country *co = &m->w->country[c];
-	long M = nlev_of(m, c)->morale + 500 - 125;
+	long M = morale_base(m, c, 1, nlev_of(m, c)->morale);
 	if (co->policy[5] < 5) M += 100 * (5 - co->policy[5]);
 	if (co->defender) M += 150;
+	M = morale_bankrupt(m, c, M);
 	if (M < 500) M = 500;
 	if (M > 7000) M = 7000;
 	return M;
@@ -1483,7 +1506,7 @@ void mil_day(Military *m, long today)
 /* ------------------------------------------------------------ attrition (§10) */
 /* §10.1 supply value of province p for country c. The neutral/enemy split of 3 or 2 is NIEPEWNE:
  * 3 neutral, 2 at war. */
-static long supply_value(const Military *m, int p, int c)
+static long supply_value_d(const Military *m, int p, int c, MilSupplyDesc *d)
 {
 	const World *w = m->w;
 	const Province *pv = &w->prov[p];
@@ -1500,9 +1523,14 @@ static long supply_value(const Military *m, int p, int c)
 	else mult = sideK ? 3 : 2;
 	s = pv->income_m / 1000 * mult;
 	if (pv->blockaded && k != c && port_prov(w, p)) s *= 2;              /* a blockaded port held by another */
-	if (o == c || flag) { s += 10 * pv->fort; if (pv->bflags & PB_CONSCRIPT) s += 10; }   /* fort x 10, a conscription centre +10 */
+	if (d) { memset(d, 0, sizeof *d); d->prov = s; }                     /* the lines of 0x482e10: PROV_SUPPLY_1..3 */
+	if (o == c || flag) {
+		s += 10 * pv->fort; if (pv->bflags & PB_CONSCRIPT) s += 10;   /* fort x 10, a conscription centre +10 */
+		if (d) { d->show_fort = 1; d->fort = 10L * pv->fort; d->conscript = (pv->bflags & PB_CONSCRIPT) != 0; }
+	}
 	return s;
 }
+static long supply_value(const Military *m, int p, int c) { return supply_value_d(m, p, c, NULL); }
 
 /* §10.2 maximum attrition (percent), decoded 0x4837f0 / 0x483b60 (terrain codes: Map/Terrain types.csv, 2 mountain, 4 marsh) */
 /* 0x43a530: k is c, on c's side in a war (dip +0x3d), or c's overlord (0x4cbe90: a vassalage led by k holding c) */
@@ -1528,17 +1556,19 @@ static int sup_base(const Military *m, int p, int c)
 	return sup_friend(m, k, c);
 }
 /* 0x4837f0: the maximum attrition of c in p; besieging (a unit in a siege) only the base, +10 without a port or blockaded */
-static long max_attrition_b(const Military *m, int p, int c, int besieging)
+static long max_attrition_d(const Military *m, int p, int c, int besieging, MilAttrDesc *d)
 {
 	const World *w = m->w;
 	const Province *pv = &w->prov[p];
 	long a;
 	int ok = 0;
 	unsigned long k;
-	if (pv->terrain == 5) return 15;                                      /* at sea */
+	if (d) memset(d, 0, sizeof *d);                                       /* the lines of 0x4831f0: PROV_ATTRITION_1..9 */
+	if (pv->terrain == 5) { if (d) d->sea = 1; return 15; }             /* at sea */
 	a = 10 - w->country[c].land_tech / 6;
 	if (a < 1) a = 1;
-	if (besieging) return port_prov(w, p) && !pv->blockaded ? a : a + 10;
+	if (d) d->tech = a;
+	if (besieging) { if (port_prov(w, p) && !pv->blockaded) return a; if (d) d->nosupply = 1; return a + 10; }
 	if (sup_base(m, p, c)) ok = 1;                                        /* out of supply: neither p nor a neighbour supplies */
 	else if (p < 1616 && m->astart)
 		for (k = m->astart[p]; k < m->astart[p + 1] && !ok; k++) { int n = (int)m->arec[2 * k]; if (n > 0 && n < w->nprov && sup_base(m, n, c)) ok = 1; }
@@ -1549,12 +1579,17 @@ static long max_attrition_b(const Military *m, int p, int c, int besieging)
 	if (pv->terrain == 4) a += 2;                                         /* marsh */
 	if (pv->terrain == 2) a += 5;                                         /* mountains */
 	if (pv->climate == 1) a += 8;                                         /* desert */
+	if (d) { d->nosupply = !ok; d->winter = pv->winter != 0; d->tropical = pv->climate == 4 || pv->climate == 6; d->looted = pv->looted != 0;
+	         d->marsh = pv->terrain == 4; d->mountain = pv->terrain == 2; d->desert = pv->climate == 1; }
 	return a;
 }
+static long max_attrition_b(const Military *m, int p, int c, int besieging) { return max_attrition_d(m, p, c, besieging, NULL); }
 static long max_attrition(const Military *m, int p, int c) { return max_attrition_b(m, p, c, 0); }
 
 long mil_supply(const Military *m, int p, int c) { return p > 0 && p < m->w->nprov && c >= 0 ? supply_value(m, p, c) : 0; }
 long mil_attrition(const Military *m, int p, int c) { return p > 0 && p < m->w->nprov && c >= 0 ? max_attrition(m, p, c) : 0; }
+void mil_supply_desc(const Military *m, int p, int c, MilSupplyDesc *d) { memset(d, 0, sizeof *d); if (p > 0 && p < m->w->nprov && c >= 0) supply_value_d(m, p, c, d); }
+void mil_attr_desc(const Military *m, int p, int c, MilAttrDesc *d) { memset(d, 0, sizeof *d); if (p > 0 && p < m->w->nprov && c >= 0) max_attrition_d(m, p, c, 0, d); }
 int  mil_adjacent(const Military *m, int p, short *out, int max)
 {
 	unsigned long k;
@@ -1589,10 +1624,66 @@ static int may_loot(const Military *m, const LandUnit *u)
 	return pv->owner == u->owner || atw(m, pv->owner, u->owner);
 }
 
+/* 0x48f9a0: the weight of every army in p - men summed per arm over all of them, then rounded up: 1 per 1000
+ * infantry, 1 per 1000 cavalry, 1 per 10 cannon (was rounded per army) */
+static long land_weight_at(const Military *m, int p)
+{
+	const World *w = m->w;
+	long inf = 0, cav = 0, art = 0;
+	int j;
+	for (j = m->loc_head[p]; j >= 0; j = m->loc_next[j]) {
+		const LandUnit *v = &w->land[j];
+		if (v->dead) continue;
+		inf += v->infantry; cav += v->cavalry; art += v->artillery;
+	}
+	return (inf > 0 ? (inf - 1) / 1000 + 1 : 0) + (cav > 0 ? (cav - 1) / 1000 + 1 : 0) + (art > 0 ? (art - 1) / 10 + 1 : 0);
+}
+
+/* the army's attrition rate in percent (0x485fb0..0x48616c; the window shows it live, 0x486170), before the minimum.
+ * parts: unit size, province supply, leader, the excess cut by the attrition limit (the help text 0x485d30) */
+static long land_rate_raw(const Military *m, const LandUnit *u, long parts[4], long sz)
+{
+	const World *w = m->w;
+	const Province *pv = &w->prov[u->location];
+	long a = sz, sup, ld = 0, mx;                                             /* sz: 0x48604d -> 0x48f9a0 */
+	if (pv->winter) { a += 10; if (pv->owner != u->owner) a += 15; }   /* 0x486056: winter, +15 more abroad */
+	if (pv->climate == 4 || pv->climate == 6) a += 5;
+	sup = supply_value(m, u->location, u->owner); a -= sup;
+	if (u->l_id) { ld = (long)u->l_move * (u->l_type == 2 ? 4 : 2); a -= ld; }   /* 0x486088: maneuver x2, x4 for a conquistador */
+	mx = max_attrition_b(m, u->location, u->owner, m->siege[u->location].besieger == u->owner + 1 && !u->npath);   /* 0x4860ff: besieging (0x48df30) */
+	if (parts) { parts[0] = sz; parts[1] = sup; parts[2] = ld; parts[3] = sz - sup - ld - mx; }
+	if (a > mx) a = mx;
+	return a;
+}
+static long land_rate_min(const LandUnit *u, long a, long men)
+{
+	if (a > 0 && men > 0 && a * men < 1000) a = (1000 + men - 1) / men;
+	if (a < 1) a = u->npath || (u->l_id && u->l_type == 2) ? 0 : 1;          /* minimum 1 %, none on the march or under a conquistador */
+	return a;
+}
+long mil_land_rate(const Military *m, int army, long parts[4])
+{
+	const LandUnit *u;
+	if (army < 0 || army >= m->w->nland) return 0;
+	u = &m->w->land[army];
+	if (u->dead || u->location <= 0 || u->location >= m->w->nprov || !land_prov(m->w, u->location)) { if (parts) parts[0] = parts[1] = parts[2] = parts[3] = 0; return 0; }
+	{	/* the weight without the per-province lists (the UI must not touch the simulation's state) */
+		long inf = 0, cav = 0, art = 0;
+		int j;
+		for (j = 0; j < m->w->nland; j++) {
+			const LandUnit *v = &m->w->land[j];
+			if (v->dead || v->location != u->location) continue;
+			inf += v->infantry; cav += v->cavalry; art += v->artillery;
+		}
+		return land_rate_min(u, land_rate_raw(m, u, parts, (inf > 0 ? (inf - 1) / 1000 + 1 : 0) + (cav > 0 ? (cav - 1) / 1000 + 1 : 0) + (art > 0 ? (art - 1) / 10 + 1 : 0)), unit_men(u));
+	}
+}
+int mil_land_supplied(const Military *m, int army) { return army >= 0 && army < m->w->nland && loot_supplied(m, &m->w->land[army]); }
+
 static void attrition_month(Military *m)
 {
 	World *w = m->w;
-	int i, j;
+	int i;
 	build_lists(m);
 	for (i = 0; i < w->nland; i++) {
 		LandUnit *u = &w->land[i];
@@ -1600,16 +1691,7 @@ static void attrition_month(Military *m)
 		long a = 0, men, loss;
 		if (u->dead || u->location <= 0 || u->location >= w->nprov || !land_prov(w, u->location)) continue;
 		pv = &w->prov[u->location];
-		for (j = m->loc_head[u->location]; j >= 0; j = m->loc_next[j]) {          /* everyone in the province */
-			const LandUnit *v = &w->land[j];
-			if (v->dead) continue;
-			a += (v->infantry + 999) / 1000 + (v->cavalry + 999) / 1000 + (v->artillery + 9) / 10;
-		}
-		if (pv->winter) { a += 10; if (pv->owner != u->owner) a += 15; }   /* 0x486056: winter, +15 more abroad */
-		if (pv->climate == 4 || pv->climate == 6) a += 5;
-		a -= supply_value(m, u->location, u->owner);
-		if (u->l_id) a -= 2L * u->l_move * (u->l_type == 2 ? 4 : 1);                 /* §10.3: the leader, x4 for a conquistador */
-		{ long mx = max_attrition_b(m, u->location, u->owner, m->siege[u->location].besieger == u->owner + 1 && !u->npath); if (a > mx) a = mx; }   /* 0x4860ff: besieging (0x48df30) */
+		a = land_rate_raw(m, u, NULL, land_weight_at(m, u->location));
 		men = unit_men(u);
 		if (men <= 0) continue;
 		if (!loot_supplied(m, u) && may_loot(m, u)) {                                /* 0x4861b1..0x4861c7 */
@@ -1619,8 +1701,7 @@ static void attrition_month(Military *m)
 			if (lp->owner != u->owner && lp->manu && mrand(m) % 100 < 5) lp->manu = 0;   /* 0x4d97c0(p, 5): command 0x7d clears the manufactory */
 			logm(m, "%s army %s loots %s", w->country[u->owner].tag, u->name ? u->name : "?", lp->name ? lp->name : "?");
 		}
-		if (a > 0 && a * men < 1000) a = (1000 + men - 1) / men;
-		if (a < 1) a = u->npath || (u->l_id && u->l_type == 2) ? 0 : 1;            /* minimum 1 %, none on the march or under a conquistador */
+		a = land_rate_min(u, a, men);
 		if (!a) continue;
 		loss = men * a / 100;
 		u->infantry -= u->infantry * a / 100; u->cavalry -= u->cavalry * a / 100; u->artillery -= u->artillery * a / 100;
@@ -2102,6 +2183,20 @@ static void builds_day(Military *m)
 }
 
 long mil_max_morale(const Military *m, int c) { return max_morale(m, c); }
+
+/* the terms the army / fleet window's morale tooltip lists (ANW_MORALE_DRO, 0x4f7220), x1000:
+ * [0] the tech level's Morale (0x4385f0 / 0x438640), [1] religion (0x4385e0, the same table for both),
+ * [2] the policy term (0x42b990 land / 0x42ba00 naval), [3] the monarch's MIL (0x43bf90, 3 without one) */
+void mil_morale_parts(const Military *m, int c, int naval, long out[4])
+{
+	const Country *co = &m->w->country[c];
+	int r = co->religion >= 0 && co->religion < MAX_NAMES ? m->rel_of_name[co->religion] : -1;
+	out[0] = naval ? nlev_of(m, c)->morale : lev_of(m, c)->morale;
+	out[1] = r >= 0 ? m->rel_morale[r] : 0;
+	if (naval) out[2] = co->policy[5] < 5 ? 100 * (5 - co->policy[5]) : 0;
+	else out[2] = 40 * (co->policy[4] - 5) + (co->policy[5] > 5 ? 100 * (co->policy[5] - 5) : 0) + 50 * (co->policy[6] - 5) - 50 * (co->policy[7] - 5);
+	out[3] = co->m_mil ? co->m_mil : 3;
+}
 void mil_strength_inputs(const Military *m, int c, long *land, long *nav, long *mor)
 {
 	const LandLev *L = lev_of(m, c);

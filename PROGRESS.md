@@ -1,5 +1,82 @@
 # PROGRESS — facts with proofs, newest first
 
+## 2026-12-10 night, 3 — foreign province window help texts; end-of-game VP screen spec
+
+- Foreign province window (0x5022a0 instant / 0x5025b0 delayed): controller and owner shields
+  (HPCONI1/2, HPOWNI1/2), religion (HPREL_IRO/DRO), CoT (HPCOTINFO), tax icon (HPTAXINFO), trade good
+  (HPINFOABOUT), and the rows by window y past x 66: population (HPPOPI1/2), revolt (HPREVOLT), manpower
+  (HPWMANPW_I), fortress (HPFORTI1/2), supply (HPSUPPLY_IRO + the PROV_SUPPLY_* lines of 0x482e10,
+  delayed), max attrition (the PROV_ATTRITION_* lines of 0x4831f0). supply_value / max_attrition fill a
+  description struct, so the lines are the computation itself. Proof `C:\temp\amiga_eu2\hp_sheet.png`,
+  `hp_sheet2.png`. Not yet: the tax / trade breakdowns (0x47ce00, 0x47d2e0, 0x47d5d0, 0x47d7f0 -
+  PIWINC_*, shared with the own province window) and the delayed revolt breakdown (0x481dc0).
+- docs/SPEC_FINAL_VP.md: the end-of-game VP screen (ranking of 8 rows with bars, category tabs) -
+  ours still shows only the GAME_NORMAL dialog. Not implemented yet.
+- Test note: after a map click the paused game redraws the sidebar only after the map (seconds on the
+  reference CPU) - autoinput hovers need ~8 s after the click.
+- hs2: A == A2, X == Y; textprobe 0 problems in 24 windows.
+
+## 2026-12-10 night, 2 — army attrition: the rate, its frame and help text
+
+- Read 0x485d30 (the help text), 0x485fb0..0x48616c (the rate) and 0x4f81ca (the window). Fixes:
+  the leader takes maneuver x2, x4 for a conquistador (0x486088; we had x8, commit 10359de); the
+  province's army weight is men summed per arm over all armies, rounded up once (0x48f9a0, cf658be).
+- The army window's number is the army's current rate (0x486170 -> 0x485fb0, x100), not the
+  province's maximum, and it no longer shares `UiState.attrition` with the province panel (that
+  overwrote it - for fleets too). Frame (0x4f823b): out of supply 3, tropics 2, losing 1, else 0.
+- Help text: LU_ATTRITION_I0 + I2 unit size, I3 province supply, I4 leader, I5 over the limit.
+  The exe's lines leave out winter and the tropics, as ours do. Proof
+  `C:\temp\amiga_eu2\atipc.png` ("+19 Unit Size / -85 Province Supply"), `anumc.png` (rate 1).
+- font.c: a cp1252 dash / curly quote with an empty glyph in our fonts is drawn as its ASCII twin
+  (the "-85" above was a blank). hs2: A == A2, X == Y; textprobe: 0 problems in 24 windows.
+- Not yet: NU_ATTRITION_* (the fleet's help) and the naval frames (0x4f81f3).
+
+## 2026-12-10 night — unit window help texts, two images that never loaded
+
+- 8e0ea40: the army / fleet window's help texts (0x4f6e40 / 0x4f7220): rank (rank.bmp frame -> RANK*,
+  jump tables 0x4f7204 army / 0x4f71e8 navy), UNITLEADERNAME, maneuver / fire / shock / siege, weight /
+  load (land and naval keys, *2 delayed). Proof `C:\temp\amiga_eu2\utip_sheet.png`, `utip2c.png`.
+- Found on the way: `rank.bmp` lives in `gfx\interface\` (exe string), we loaded it from
+  `reorganisation\` - the rank insignia was never drawn. Same for `btn_religion_shield.bmp` (country
+  window, was looked for in `button area\`). A check of every literal `gfx/...` path in src/ against
+  the converted packs: these two were the only misses (`C:\temp\amiga_eu2\gchk.sh`).
+- ui.c now logs `ui: image not found: <path>` for any image that fails to load (also the formatted
+  ones). textprobe run (24 windows, RTG 800x600, sound + anim): no such line, 0 text problems.
+
+## 2026-12-10 late — stability medallion: tooltip and click
+
+- Map object type 14 = a capital's stability medallion (tooltip switch 0x531f10, case 0x5324ac; click
+  switch 0x52bfaa, case 0x52bfb1). Tooltip RPSTABILITYICON_I with the country name, stability and
+  LTLEVEL_n / NTLEVEL_n (the tech object's name is `"%s_%d"` of its key, 0x432280); _D after the delay.
+  Proof `C:\temp\amiga_eu2\stab1.png` (Orleans, stability 0, Late Medieval (1)).
+- Click: the owner's country window (0x5271a0(0x15) + 0x517180), header with that country (0x5171b6).
+  Proof `stab3.png`. Ours, NIEPEWNE: the hit rectangle is the medallion frame; in another country's
+  window the domestic / vassal buttons do nothing.
+- Pitfall: an autoinput `snap` needs `PROGDIR:` - a bare name wrote to the read-only boot volume and
+  the "write protected" requester froze the guest (only our WinUAE PID was stopped and restarted).
+
+## 2026-12-10 evening — morale tooltip and the full maximum morale
+
+- c2e79b3: the army window's morale help (ANW_MORALE_IRO at once, ANW_MORALE_DRO after the delay),
+  read from 0x4f7220. Proof: `C:\temp\amiga_eu2\mortip.png` (FRA 1419, Armée du Roi: 1.60 / 0.00 / 1.00
+  / -0.20 / -0.06). The hover rectangle (112,14 80x40 of the info window) is ours, NIEPEWNE.
+- bd7251e: maximum morale now has the maintenance level, the monarch's MIL and the bankruptcy halving
+  (0x438690 / 0x438850); the naval one also gets religion. Country.mlevel mirrors the economy's
+  maintenance level. hs2: A == A2, X == Y, no ASan reports; Amiga run clean (mortip2.png).
+
+## 2026-12-10 — 0.3.1 released: the lha ships eu2_mos (native MorphOS PPC)
+
+- GitHub release commit 204cc25 (tree = dev e9d0e15, parent 3f31cc9), tag v0.3.1, latest. Pack script
+  `C:\temp\amiga_eu2\pk7.sh` (= pk6 + eu2_mos/eu2_mos.info), notes `recreate\notes-v0.3.1.md`.
+  MD5: lha fb49d25606b616728a2054062ceaf0ce, zip 2fa403f7d5a280e0c16e3ec37e38e5e4 (downloaded back,
+  equal); eu2 c485dd29..., eu2_mos c0da84e6... (the lha's copies = the tested files). Converter binaries
+  are byte-identical to 0.3.0's.
+- Tests: 68k in eu2-rtgtest (RTG 800x600, sound + anim): errors 0, 0 underruns, autoexit, bye.
+  PPC in the MorphOS 3.20 lab: RTG 800x600x32, ahi.device, music thread on, campaign to 1548, rc=0,
+  0 underruns (log `C:\temp\amiga_eu2\mos\eu2_mos-qemu-031.log`).
+- Lab pitfall: this time the guest needed >100 s to boot and run-test.ps1's fixed `Start-Sleep 100`
+  clicked into a black screen (the boot language dialog stayed open). A copy with 220 s worked.
+
 ## 2026-11-13 — 0.3.0 released; native MorphOS PPC build
 
 - 0.3.0 on GitHub (release commit 3f31cc9, tag v0.3.0): the 640x480 3x5 text fallback. Tested as shipped:

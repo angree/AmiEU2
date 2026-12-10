@@ -115,6 +115,7 @@ typedef struct {
 	long inc_m, maint_m, col_rate_m;      /* this month (economy.c; saved for the AI): budget pool (+0xe80), maintenance, colonists a year */
 	long mer_rate_m;                      /* merchants a year (0x458b50), this month, saved */
 	/* for the AI's strength indices (economy.c monthly, read by ai.c in the same month step; not saved) */
+	short mlevel[2];                      /* land / naval maintenance level x1000 (country+0x12c4 / +0x12c8; 0 = not set = 1000), mirrored by economy.c */
 	long te_m, pe_m, maintl_m, maintn_m, loanint;   /* trade / production efficiency x1000, land / naval maintenance, sum of loan ducats x rate % */
 	short hports, nloans_b;               /* home ports (+0x1f84), bank loans */
 	long bankrupt_day;                  /* day of the last bankruptcy (0 never; country+0xe9c) */

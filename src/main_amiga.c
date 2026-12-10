@@ -58,6 +58,24 @@ static void logf_(const char *fmt, ...)
 	fputc('\n', stdout);
 	fflush(stdout);
 }
+static void ui_logline(const char *s) { logf_("%s", s); }
+/* append a formatted piece to buf (length *l, size n); never runs past the end */
+static void catf(char *buf, size_t *l, size_t n, const char *fmt, ...)
+{
+	va_list a;
+	int r;
+	if (*l >= n) return;
+	va_start(a, fmt);
+	r = vsnprintf(buf + *l, n - *l, fmt, a);
+	va_end(a);
+	if (r > 0) *l += (size_t)r;
+	if (*l >= n) *l = n - 1;
+}
+static void strip_nl(char *buf)                     /* the texts' lines end in a literal \n: drop the last one */
+{
+	size_t l = strlen(buf);
+	while (l >= 2 && buf[l - 2] == '\\' && buf[l - 1] == 'n') buf[l -= 2] = 0;
+}
 
 typedef struct {
 	char gfx[16], scenario[96], country[4], debugwar[8];   /* debugwar: that country declares war on us on day 2 (tests) */
@@ -303,6 +321,7 @@ static const char *move_sound(void)
 }
 static int g_fleet = -1;                 /* selected fleet of the player */
 static int g_infowin = UI_IW_PROVINCE, g_sl_drag = -1;   /* sidebar info window, budget slider being dragged */
+static int g_cw_country = -1;                            /* the country window shows this country (-1 the player; reset when the window changes) */
 static int g_tech_drag;                                  /* the land / naval maintenance knob is being dragged */
 /* the peace window (SPEC_UI §4.12) */
 #define PW_MAX 256
@@ -554,6 +573,29 @@ static void fmt_game(char *out, int n, const char *f, const long *v, int nv)
 	out[o] = 0;
 }
 
+/* the army / fleet window's morale tooltip, delayed part (ANW_MORALE_DRO, 0x4f7220): the tech level's
+ * morale, religion, the maintenance level as it is (country+0x12c4 / +0x12c8), the policy term,
+ * (MIL - 5) x 0.0625; then DRO2 when the country is its religion's Defender of the Faith - the exe
+ * prints the constant 0.15 there for armies too - and DRO3 "x0.50" within 5 years of a bankruptcy */
+static void morale_tip(int c, int naval, char *out, int n)
+{
+	const Country *co = &g_world.country[c];
+	long v[5], today = cal_day(g_world.now.year, g_world.now.month, g_world.now.day);
+	char d2[64], d3[64], body[400], *p;
+	if (!g_mil) { out[0] = 0; return; }
+	mil_morale_parts(g_mil, c, naval, v);              /* tech, religion, policy, MIL */
+	v[4] = (v[3] - 5) * 625 / 10;
+	v[3] = v[2];
+	v[2] = g_ec ? econ_maint_level(g_ec, c, naval) : 1000;
+	fmt_game(body, sizeof body, text_get("ANW_MORALE_DRO"), v, 5);
+	d2[0] = d3[0] = 0;
+	if (co->defender) { long x = 150; fmt_game(d2, sizeof d2, text_get("ANW_MORALE_DRO2"), &x, 1); }
+	if (co->bankrupt_day > 0 && today < co->bankrupt_day + 5L * 360) { long x = 500; fmt_game(d3, sizeof d3, text_get("ANW_MORALE_DRO3"), &x, 1); }
+	p = strstr(body, "%s%s");                          /* fmt_game has no %s: splice the two parts in */
+	if (p) { *p = 0; snprintf(out, (size_t)n, "%s%s%s%s", body, d2, d3, p + 4); }
+	else snprintf(out, (size_t)n, "%s", body);
+}
+
 /* the top bar's rollover texts (BAR_*_I instant, BAR_*_D delayed) */
 static void bar_tip(int item, char *t1, char *t2, int n)
 {
@@ -705,16 +747,20 @@ static void draw_bar(void)
 			else { for (k = 0; k < g_world.nnaval; k++) if (g_world.naval[k].owner == g_player) {
 				st.units[0] += g_world.naval[k].warships; st.units[1] += g_world.naval[k].galleys; st.units[2] += g_world.naval[k].transports; } }
 		}
+		if (g_infowin != UI_IW_COUNTRY) g_cw_country = -1;
 		if (g_infowin == UI_IW_COUNTRY) {                  /* rank by VP (score mode 2 of 0x517227, without its double count) */
 			int k;
 			static short vc[64];
-			st.infowin = UI_IW_COUNTRY; st.rank = 1;
-			if (g_dip) { st.nvas = diplo_vassal_candidates(g_dip, g_player, vc, 64); st.vas = vc; }
-			for (k = 0; k < g_world.ncountry; k++) if (k != g_player && g_world.country[k].nprov_owned > 0 && g_world.country[k].vp > c->vp) st.rank++;
+			int sc = g_cw_country >= 0 && g_cw_country < g_world.ncountry ? g_cw_country : g_player;
+			st.infowin = UI_IW_COUNTRY; st.rank = 1; st.cw_country = sc;
+			if (g_dip && sc == g_player) { st.nvas = diplo_vassal_candidates(g_dip, g_player, vc, 64); st.vas = vc; }
+			for (k = 0; k < g_world.ncountry; k++) if (k != sc && g_world.country[k].nprov_owned > 0 && g_world.country[k].vp > g_world.country[sc].vp) st.rank++;
 		}
 		if (g_infowin == UI_IW_DOMESTIC) { static char note[48]; domestic_note(note, sizeof note); st.infowin = UI_IW_DOMESTIC; st.domestic_note = note; }
 		if (g_infowin == UI_IW_PROVINCE && g_army >= 0 && g_army < g_world.nland && !g_world.land[g_army].dead && g_mil) {   /* our selected army */
+			static char mtip[400];
 			st.infowin = UI_IW_ARMY; st.army = g_army; st.army_maxmorale = mil_max_morale(g_mil, g_player);
+			morale_tip(g_player, 0, mtip, sizeof mtip); st.army_moraletip = mtip;
 			{	const LandUnit *su = &g_world.land[g_army];
 				int k2;
 				st.can_split = su->infantry + su->cavalry >= 2 || su->artillery >= 2; st.can_merge = mil_merge_count(g_mil, g_army) > 0;
@@ -725,7 +771,22 @@ static void draw_bar(void)
 				for (k2 = 0; k2 < g_world.nland; k2++) if (!g_world.land[k2].dead && g_world.land[k2].owner == g_player && g_world.land[k2].location == su->location) st.nstack++;
 			}
 			st.army_days = g_world.land[g_army].arrive_day - g_dayno;
-			st.attrition = mil_attrition(g_mil, g_world.land[g_army].location, g_player);
+			{	/* the army's attrition now (0x486170) and its help text (0x485d30); the frame (0x4f823b): out of supply 3, tropics 2, losing 1 */
+				static char atip[400];
+				long pt[4];
+				const Province *ap = &g_world.prov[g_world.land[g_army].location];
+				size_t l;
+				st.unit_attr = mil_land_rate(g_mil, g_army, pt);
+				st.attr_frame = !mil_land_supplied(g_mil, g_army) ? 3 : ap->climate == 4 || ap->climate == 6 ? 2 : st.unit_attr > 0 ? 1 : 0;
+				l = (size_t)snprintf(atip, sizeof atip, "%s", text_get("LU_ATTRITION_I0"));
+				if (pt[0] && l < sizeof atip) l += (size_t)snprintf(atip + l, sizeof atip - l, text_get("LU_ATTRITION_I2"), (int)pt[0]);
+				if (pt[1] && l < sizeof atip) l += (size_t)snprintf(atip + l, sizeof atip - l, text_get("LU_ATTRITION_I3"), (int)pt[1]);
+				if (pt[2] && l < sizeof atip) l += (size_t)snprintf(atip + l, sizeof atip - l, text_get("LU_ATTRITION_I4"), (int)pt[2]);
+				if (pt[3] > 0 && l < sizeof atip) l += (size_t)snprintf(atip + l, sizeof atip - l, text_get("LU_ATTRITION_I5"), (int)pt[3]);
+				if (l >= sizeof atip) l = sizeof atip - 1;
+				while (l >= 2 && atip[l - 2] == '\\' && atip[l - 1] == 'n') atip[l -= 2] = 0;   /* each line ends in a \n */
+				st.army_attrtip = atip;
+			}
 			if (g_world.land[g_army].l_id == LEAD_RANDOM) st.army_leader = g_world.land[g_army].lname;
 			else if (g_world.land[g_army].l_id) { const Leader *ld = lead_get(g_lead, g_world.land[g_army].l_id - 1); st.army_leader = ld ? ld->name : NULL; }
 			else {   /* the unit's built-in leader (0x48c040 -> unit +0x5e) */
@@ -742,7 +803,7 @@ static void draw_bar(void)
 		else if (g_infowin == UI_IW_PROVINCE && g_fleet >= 0 && g_fleet < g_world.nnaval && g_mil
 		         && g_world.naval[g_fleet].warships + g_world.naval[g_fleet].galleys + g_world.naval[g_fleet].transports > 0) {   /* our selected fleet */
 			st.infowin = UI_IW_NAVY; st.fleet = g_fleet;
-			st.attrition = mil_naval_rate(g_mil, g_fleet);
+			st.unit_attr = mil_naval_rate(g_mil, g_fleet); st.attr_frame = st.unit_attr > 0 ? 1 : 0;   /* naval frames (0x4f81f3): NIEPEWNE */
 			{	/* in a naval battle: the battle window (id 7) */
 				static MilBattleView nbv;
 				if (mil_battle_view(g_mil, g_world.naval[g_fleet].location, &nbv) == MBV_NAVAL) { st.infowin = UI_IW_BATTLE; st.battle = &nbv; st.army = -1; }
@@ -921,6 +982,33 @@ static void draw_bar(void)
 				for (k = 0; k < g_world.nland; k++) if (g_world.land[k].owner == g_player && !g_world.land[k].dead && g_world.land[k].location == g_selected)
 					men += g_world.land[k].infantry + g_world.land[k].cavalry;
 				st.supply_col = men <= st.supply * 1000 / 2 ? 2 : men <= st.supply * 1000 ? 1 : 0;
+			}
+			{	/* the help texts of the supply limit (0x482e10) and the maximum attrition (0x4831f0) */
+				static char stip[300], atip[500];
+				MilSupplyDesc sd; MilAttrDesc ad;
+				size_t l = 0;
+				mil_supply_desc(g_mil, g_selected, g_player, &sd);
+				stip[0] = 0;
+				catf(stip, &l, sizeof stip, text_get("PROV_SUPPLY_1"), (int)sd.prov);
+				if (sd.show_fort) catf(stip, &l, sizeof stip, text_get("PROV_SUPPLY_2"), (int)sd.fort);
+				if (sd.conscript) catf(stip, &l, sizeof stip, "%s", text_get("PROV_SUPPLY_3"));
+				strip_nl(stip);
+				mil_attr_desc(g_mil, g_selected, g_player, &ad);
+				l = 0; atip[0] = 0;
+				catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_0"));
+				if (ad.sea) catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_1"));
+				else {
+					catf(atip, &l, sizeof atip, text_get("PROV_ATTRITION_2"), (int)ad.tech);
+					if (ad.nosupply) catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_3"));
+					if (ad.winter) catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_4"));
+					if (ad.tropical) catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_5"));
+					if (ad.looted) catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_6"));
+					if (ad.marsh) catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_7"));
+					if (ad.mountain) catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_8"));
+					if (ad.desert) catf(atip, &l, sizeof atip, "%s", text_get("PROV_ATTRITION_9"));
+				}
+				strip_nl(atip);
+				st.hp_supply_tip = stip; st.hp_attr_tip = atip;
 			}
 		}
 		if (g_ec) { const short *pc = econ_prov_cots(g_ec); int k = pc ? pc[g_selected] : -1; if (k >= 0 && k < g_world.ncot) st.cot_name = g_world.prov[g_world.cot[k].prov].name; }
@@ -3461,6 +3549,7 @@ int eu2_main(void)
 	logf_("unit animation %s", cfg.anim ? "on" : "off");
 	if (amigagfx_game_width() < 800) { eu2_mkdir("PROGDIR:cache640"); sprite_set_cache_dir("PROGDIR:cache640", g_inv); }
 	else { eu2_mkdir("PROGDIR:cache800"); sprite_set_cache_dir("PROGDIR:cache800", g_inv); }   /* the units' zoom sizes (Lanczos once) */
+	ui_set_logger(ui_logline);
 	{ unsigned long u0 = amigagfx_millis(); ui_init(&gfx, &text, mv_palette(mv), g_inv, amigagfx_game_width(), amigagfx_game_height()); logf_("ui: %lu ms", amigagfx_millis() - u0); }
 	logf_("palette inverse %lu ms", amigagfx_millis() - t0);
 	amigagfx_set_hide_system_pointer(1); g_cur_on = 1;        /* the game draws its own cursors (SPEC_UI 10) */
@@ -4068,9 +4157,9 @@ front_again:
 					if (lv >= 0) { g_tech_drag = 1; econ_set_maint_level(g_ec, g_player, g_infowin == UI_IW_NAVALTECH, lv); bar = 2; logf_("maintenance %s: %d", g_infowin == UI_IW_NAVALTECH ? "naval" : "land", lv); }
 				}
 				else if (g_infowin == UI_IW_COUNTRY && (ev.x < mx && ev.y < g_side_h) && g_player >= 0) {     /* the shield button: domestic policy (window 0x19) */
-					int h = ui_country_hit(ev.x, ev.y);
-					if (h == 1) { g_infowin = UI_IW_DOMESTIC; bar = 2; }
-					else if (h == 3) { g_infowin = UI_IW_VASSAL; g_vas_sel = -1; bar = 2; }   /* window 0x1B */
+					int h = ui_country_hit(ev.x, ev.y), own = g_cw_country < 0 || g_cw_country == g_player;
+					if (h == 1 && own) { g_infowin = UI_IW_DOMESTIC; bar = 2; }   /* another country's window: no policy / vassal actions (ours, NIEPEWNE) */
+					else if (h == 3 && own) { g_infowin = UI_IW_VASSAL; g_vas_sel = -1; bar = 2; }   /* window 0x1B */
 					else if (h == 2) { g_infowin = UI_IW_RELIGION; g_rel_sel = -1; set_mapmode(mv, MM_RELIGIOUS); moved = 1; bar = 2; }   /* window 0x18 (+ the religion map, 0x478950) */
 				}
 				else if (g_infowin == UI_IW_DOMESTIC && (ev.x < mx && ev.y < g_side_h) && g_player >= 0) {        /* domestic window: minus / plus */
@@ -4147,6 +4236,15 @@ front_again:
 							g_selected = loc; g_infowin = UI_IW_PROVINCE; bar = 2; moved = 1; picked = 1;
 							logf_("picked %s %d in %d", nav ? "fleet" : "army", best, loc);
 						}
+					}
+				}
+				if (was_drag && !was_band && !picked && g_player >= 0 && (g_mm.mode == MM_NORMAL || g_mm.mode == MM_POLITICAL)) {   /* a stability medallion: that country's window (0x52bfb1) */
+					int mx, my, mw, mh, sc;
+					ui_map_rect(&mx, &my, &mw, &mh);
+					sc = units_stab_at(&g_world, mv, ev.x - mx, ev.y - my, mw, mh);
+					if (sc >= 0) {
+						g_cw_country = sc; g_infowin = UI_IW_COUNTRY; bar = 2; picked = 1;
+						logf_("map click %d,%d: stability medallion of %s", ev.x, ev.y, g_world.country[sc].tag);
 					}
 				}
 				if (was_drag && !was_band && !picked) {                  /* a click on the map, not a drag: select */
@@ -4328,6 +4426,11 @@ if (id > 0 && id < g_world.nprov && g_army >= 0 && g_mil && !g_world.land[g_army
 				if (hb == UI_NONE && (ev.x < mx && ev.y < g_side_h) && g_infowin == UI_IW_PROVINCE && g_army < 0 && g_fleet < 0 && g_selected > 0 && g_selected < g_world.nprov
 				    && g_world.prov[g_selected].terrain == 5 && ui_iw_close_hit(ev.x, ev.y))
 					hb = 3100;                                             /* the sea window's Commission Privateers */
+				if (hb == UI_NONE && on_map(ev.x, ev.y, mx, my) && ev.y > 32 && !(g_infowin == UI_IW_DIPLO && g_dip_target >= 0 && ev.x < mx + 224)
+				    && (g_mm.mode == MM_NORMAL || g_mm.mode == MM_POLITICAL)) {   /* a capital's stability medallion (0x5324ac) */
+					int sc = units_stab_at(&g_world, mv, ev.x - mx, ev.y - my, mw, mh);
+					if (sc >= 0) hb = 6000 + sc;
+				}
 				if (hb == UI_NONE && on_map(ev.x, ev.y, mx, my) && ev.y > 32 && !(g_infowin == UI_IW_DIPLO && g_dip_target >= 0 && ev.x < mx + 224)) {   /* a province on the map */
 					int id = mv_province_at(mv, ev.x - mx, ev.y - my, mw, mh);
 					if (id > 0 && id < g_world.nprov) hb = 2000 + id;
@@ -4494,7 +4597,7 @@ if (id > 0 && id < g_world.nprov && g_army >= 0 && g_mil && !g_world.land[g_army
 			if (bar == 2) scr_blit(0, 0, mx, amigagfx_game_height());          /* sidebar (selection) */
 		}
 		{	/* rollover help: the instant text at once, the delayed one after a second (buttons.txt) */
-			int want = tip_btn == UI_NONE ? 0 : amigagfx_millis() - tip_t >= 1000 ? 2 : tip_btn >= 2000 && tip_btn < 4000 ? 0 : 1;   /* map tips only after the delay */
+			int want = tip_btn == UI_NONE ? 0 : amigagfx_millis() - tip_t >= 1000 ? 2 : (tip_btn >= 2000 && tip_btn < 4000) || tip_btn >= 6000 ? 0 : 1;   /* map tips only after the delay */
 			if (want != tip_state || (want && bar)) {
 				int mx, my, mw, mh;
 				ui_map_rect(&mx, &my, &mw, &mh);
@@ -4503,7 +4606,15 @@ if (id > 0 && id < g_world.nprov && g_army >= 0 && g_mil && !g_world.land[g_army
 					tip_over_map = 0;
 					if (want && tip_btn >= 1000) {
 						static char t1[900], t2[600];
-						if (tip_btn >= 4000) ui_window_tip(tip_x, tip_y, t1, sizeof t1, t2, sizeof t2);   /* battle / peace window */
+						if (tip_btn >= 6000) {                              /* RPSTABILITYICON_I / _D (0x5324ac) */
+							const Country *sc = &g_world.country[tip_btn - 6000];
+							char lk[24], nk[24], ln[48], nn[48];
+							snprintf(lk, sizeof lk, "LTLEVEL_%d", sc->land_tech); snprintf(ln, sizeof ln, "%s", text_get(lk));
+							snprintf(nk, sizeof nk, "NTLEVEL_%d", sc->naval_tech); snprintf(nn, sizeof nn, "%s", text_get(nk));
+							snprintf(t1, sizeof t1, text_get("RPSTABILITYICON_I"), text_get(sc->tag), sc->stability, ln, nn);
+							snprintf(t2, sizeof t2, "%s", text_get("RPSTABILITYICON_D"));
+						}
+						else if (tip_btn >= 4000) ui_window_tip(tip_x, tip_y, t1, sizeof t1, t2, sizeof t2);   /* battle / peace window */
 						else if (tip_btn == 3100) {                        /* SEA_PIRB (0x507ba0): why not, or the price */
 							long cost = 0;
 							int r = g_mil ? mil_privateer_state(g_mil, g_player, g_selected, &cost) : 3;

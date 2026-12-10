@@ -22,6 +22,7 @@ void units_set_sizes(int z1, int z2, int z3);    /* army / navy size per zoom, p
 void units_set_anim(int on);                     /* 1: the unit sprites animate (A-STAND / A-WALK frames); 0 frame 0 */
 void units_set_fog(const unsigned char *vis);    /* fog of war: per province 1 = visible; other countries' units drawn only there (NULL off) */
 int  units_draw_cities(const World *w, const MapView *mv, unsigned char *dst, int pitch, int sw, int sh);   /* cities, colonies, posts */
+int  units_stab_at(const World *w, const MapView *mv, int x, int y, int sw, int sh);   /* country of the stability medallion at map (x, y), -1 */
 int  units_draw_sieges(const World *w, const MapView *mv, const Military *m, unsigned char *dst, int pitch, int sw, int sh);
 int  units_draw_cores(const World *w, const MapView *mv, unsigned char *dst, int pitch, int sw, int sh, int player);   /* political map */
 int  units_draw_terrain(const World *w, const MapView *mv, unsigned char *dst, int pitch, int sw, int sh, int zoom);   /* normal map mode */          /* the selected unit gets a ring, its order a destination mark */

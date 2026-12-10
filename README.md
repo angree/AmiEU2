@@ -34,7 +34,16 @@ options, then start **eu2**. 2 MB of stack is taken care of by the program itsel
 Requirements: 68020+ (68040/060 to play comfortably), 64 MB fast RAM, AGA or an RTG card, AmigaOS 3.x,
 AROS 68k or MorphOS.
 
-## 3. Version 0.3.1
+## 3. Version 0.3.2
+
+0.3.2: more help texts as in the original - morale, the stability
+medallion (a click on it opens that country's window), the army / fleet window's rank, leader name,
+maneuver / fire / shock / siege and weight, the army's attrition breakdown, and the foreign province
+window (owner, controller, religion, population, fortress, supply limit and maximum attrition broken
+down line by line). The rank insignia and the country window's shield frames are drawn again (they
+were looked for in the wrong folder). Attrition fixes: a conquistador cuts it by maneuver x4 (was x8),
+the armies' weight in a province is summed before rounding, and the army window shows the army's own
+monthly loss instead of the province's maximum.
 
 0.3.1 adds a native **MorphOS PowerPC** build, `eu2_mos`, next to the 68k `eu2`. On MorphOS start
 `eu2_mos` (same data, same `eu2setup` settings; it uses RTG screens and AHI). The 68k program is unchanged.

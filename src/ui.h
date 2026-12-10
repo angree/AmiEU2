@@ -72,6 +72,9 @@ typedef struct {
 	unsigned char boost_ok[5]; /* UI_IW_BUDGET: the one-time increase buttons enabled (rows land..production) */
 	const char *domestic_note; /* for UI_IW_DOMESTIC: when the next change is possible */
 	int army; long army_maxmorale, army_days;   /* for UI_IW_ARMY: land unit index, its full morale x1000, days to the next step */
+	long unit_attr;                              /* the selected army / fleet's attrition now, percent (attrition is the province's) */
+	const char *army_attrtip; int attr_frame;   /* the attrition help (LU_ATTRITION_I*, 0x485d30); attrition.bmp frame (0x4f81ca) */
+	const char *army_moraletip;                 /* the morale tooltip's delayed text (ANW_MORALE_DRO filled in) */
 	int mapmode;               /* MM_* (mapmode.h): the mode button drawn pressed */
 	int fleet;                 /* UI_IW_NAVY: naval unit index */
 	const MilBattleView *battle;   /* UI_IW_BATTLE: the land battle or siege of the selected army */
@@ -100,6 +103,8 @@ typedef struct {
 	int tech_level; long units[3]; long maint_month; int maint_level;   /* UI_IW_LAND/NAVALTECH */
 	long support;              /* UI_IW_LANDTECH: the support limit in men (-1 none) */
 	int rank, religion_frame;  /* UI_IW_COUNTRY */
+	int cw_country;            /* UI_IW_COUNTRY: the country shown (0x517180; a capital's stability medallion opens another one), -1 = the player */
+	const char *hp_supply_tip, *hp_attr_tip;    /* the foreign province window's supply / attrition help (0x482e10, 0x4831f0) */
 	long supply, attrition; int supply_col;      /* foreign province: for the player; colour 2 green 1 yellow 0 red */
 	int revolt;                                  /* its revolt risk (§13.1) */
 	const char *cot_name;                        /* its centre of trade (province name) or NULL */
@@ -119,6 +124,7 @@ enum { UI_NONE = -1, UI_ZOOM_IN, UI_ZOOM_OUT, UI_PAUSE, UI_MENU, UI_MAPMODE_NORM
 enum { UI_IW_PROVINCE, UI_IW_BUDGET, UI_IW_DOMESTIC, UI_IW_ARMY, UI_IW_FINANCE, UI_IW_LANDTECH, UI_IW_NAVALTECH, UI_IW_COUNTRY, UI_IW_DIPLO, UI_IW_NAVY, UI_IW_COT, UI_IW_COLONIST, UI_IW_MISSIONARY, UI_IW_MISSIONS, UI_IW_BATTLE, UI_IW_PEACE, UI_IW_PURCHASE, UI_IW_RELIGION, UI_IW_RESOURCE, UI_IW_LOANS, UI_IW_VASSAL };
 
 int  ui_init(Pak *gfx, Pak *text, const unsigned char *pal, const unsigned char *inv, int screen_w, int screen_h);
+void ui_set_logger(void (*f)(const char *));   /* where "image not found" lines go */
 void ui_free(void);
 void ui_set_font_dir(const char *dir);          /* where the 640x480 faces (*.euf) are; default PROGDIR:fonts/ */
 /* the map viewport (screen coordinates) */

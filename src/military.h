@@ -34,6 +34,7 @@ long      mil_recruit_cost(const Military *m, int country, int kind);     /* duc
  * pool, less what is queued; navy - ships (tax x 1000, x10 with a shipyard, at least 5000, per 5000) */
 long      mil_recruit_avail(const Military *m, int country, int prov, int kind);
 long      mil_max_morale(const Military *m, int country);                 /* x1000 (§8) */
+void      mil_morale_parts(const Military *m, int country, int naval, long out[4]);   /* tooltip terms: tech, religion, policy, MIL */
 /* the land / naval level values of the country (x1000 of the csv / 100): land[6] = inf fire, cav fire, art fire, inf shock,
    cav shock, art shock; nav[4] = warship fire, warship shock, galley fire, galley shock; mor[2] = land / naval maximum morale */
 void      mil_strength_inputs(const Military *m, int country, long *land, long *nav, long *mor);
@@ -55,6 +56,12 @@ int       mil_embark(Military *m, int army, int fleet);       /* MIL_RC_*: the a
 int       mil_disembark(Military *m, int fleet, int prov);    /* carried armies land in prov next to the fleet: count */
 long      mil_supply(const Military *m, int prov, int country);      /* supply limit (§10.1) */
 long      mil_attrition(const Military *m, int prov, int country);   /* maximum attrition, percent (§10.2) */
+typedef struct { long prov, fort; int show_fort, conscript; } MilSupplyDesc;   /* PROV_SUPPLY_1..3 (0x482e10, land) */
+typedef struct { int sea, nosupply, winter, tropical, looted, marsh, mountain, desert; long tech; } MilAttrDesc;   /* PROV_ATTRITION_1..9 (0x4831f0) */
+void      mil_supply_desc(const Military *m, int prov, int country, MilSupplyDesc *d);
+void      mil_attr_desc(const Military *m, int prov, int country, MilAttrDesc *d);
+long      mil_land_rate(const Military *m, int army, long parts[4]);   /* the army's attrition now, percent; parts: size, supply, leader, over the limit */
+int       mil_land_supplied(const Military *m, int army);       /* 0x48e930: the army is in supply */
 int       mil_adjacent(const Military *m, int prov, short *out, int max);   /* neighbours (ADJACENT.TBL) */
 /* fortress (SPEC_WAR_DIPLOMACY §9.5): 100 ducats x (1 + inflation), level capped by land tech;
  * the work takes FORT_DAYS (ours, NIEPEWNE). mil_fort_max = the cap for the country now. */
