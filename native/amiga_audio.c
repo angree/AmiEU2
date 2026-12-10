@@ -608,6 +608,9 @@ int AmigaAudio_MusicThreadStart(int pri_wzgledem_gry)
                            NP_Name, (ULONG)"AmiEU2 music",
                            NP_Priority, (LONG)(aa_thr_rodzic->tc_Node.ln_Pri + pri_wzgledem_gry),
                            NP_StackSize, 32768UL,
+#ifdef __MORPHOS__
+                           NP_CodeType, CODETYPE_PPC,   /* native PPC: else MorphOS runs the entry as 68k code */
+#endif
                            TAG_DONE);
     if (pr == NULL) { aa_thr_zyje = 0; return 0; }
     aa_thr_task = (struct Task *)pr;

@@ -1,5 +1,15 @@
 # LEFTOFF — hand-off (read first)
 
+## 2026-11-13 — 0.3.0 out; native MorphOS PPC build works (not released yet)
+
+- GitHub: 0.3.0 released (3x5 CC0 face at 640x480). Local dev: b11ea71 adds eu2_mos (native PPC).
+- Build PPC: `wsl -d Ubuntu-24 -u root -- sh /mnt/c/temp/amiga_eu2/mos.sh` -> `C:\temp\amiga_eu2\mos\`.
+- Test PPC: ISO by `C:\temp\amiga_eu2\iso3.sh` (68k + PPC + fonts; copy it to `E:\morphos_eu2\iso\eu2.iso`),
+  a guest script in `E:\morphos_eu2\xfer` that runs `RAM:eu2/eu2_mos` and copies eu2.log to `ide0:` only
+  AFTER the game ends, `run-test.ps1 -Skrypt <it>`. Clean up afterwards (the user asked: E: was full of
+  agents' leftovers): `shots\*`, `xfer\` except `mostest`, then `stop.ps1`.
+- To ship PPC: pack eu2_mos + eu2_mos.info into the lha (pk script), README + notes; decide the version.
+
 ## TODO — 2026-11-10 morning (user's list, in this order; one change per build, screenshots 1:1 from the game's buffer)
 User: keep the code as light as possible (old CPUs); performance tests wait (reference guest busy / second PC); "out of scope" items stay out.
 

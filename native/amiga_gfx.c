@@ -57,6 +57,11 @@
  * and in the clobber list and declares "register _res" with no type at all,
  * which GCC 6.5 either rejects or miscompiles. */
 #include <proto/cybergraphics.h>
+#ifdef __MORPHOS__                 /* native PPC: the CGX tags and pixel formats, the base structures (the 68k NDK pulls them in) */
+#include <cybergraphx/cybergraphics.h>
+#include <intuition/intuitionbase.h>
+#include <graphics/gfxbase.h>
+#endif
 
 #include "amiga_gfx.h"
 

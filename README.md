@@ -34,7 +34,10 @@ options, then start **eu2**. 2 MB of stack is taken care of by the program itsel
 Requirements: 68020+ (68040/060 to play comfortably), 64 MB fast RAM, AGA or an RTG card, AmigaOS 3.x,
 AROS 68k or MorphOS.
 
-## 3. Version 0.3.0
+## 3. Version 0.3.1
+
+0.3.1 adds a native **MorphOS PowerPC** build, `eu2_mos`, next to the 68k `eu2`. On MorphOS start
+`eu2_mos` (same data, same `eu2setup` settings; it uses RTG screens and AHI). The 68k program is unchanged.
 
 0.3.0: at 640x480 the texts that do not fit their panel are drawn with a 3x5 pixel face (Tom Thumb,
 CC0) instead of running into the frame or into each other: the reputation line, the colonist table, the
@@ -84,7 +87,8 @@ of the simulation is not verified against the original yet. Bug reports are welc
 
 ## Building
 
-bebbo amiga-gcc 6.5 (`build/build.sh`, run in WSL/Linux) for the Amiga; `build/build-eu2conv.sh` for the
+bebbo amiga-gcc 6.5 (`build/build.sh`, run in WSL/Linux) for the Amiga; `build/build-morphos.sh`
+(morphos-cross GCC) for the native MorphOS build; `build/build-eu2conv.sh` for the
 converter (Linux + Windows). The CyberGraphX developer headers are not redistributable and must be put
 into `native/cgx-include/` by you. `build/release-gate.py` refuses any original game file in a release.
 

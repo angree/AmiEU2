@@ -1,5 +1,24 @@
 # PROGRESS — facts with proofs, newest first
 
+## 2026-11-13 — 0.3.0 released; native MorphOS PPC build
+
+- 0.3.0 on GitHub (release commit 3f31cc9, tag v0.3.0): the 640x480 3x5 text fallback. Tested as shipped:
+  the zip's extract.bat converted the GOG installer in 30 s (60 files, 351 MB); the lha's eu2 (MD5
+  0dcc74dc...) on that data in AGA and RTG with sound/anim/mapbuf: data errors 0, textprobe 0 problems in
+  24 windows. Downloads: lha 9a1818dc0e97d3aa38e5cbac012dbb0a, zip 74b499159053930879aeb8c7fd5194ac.
+- textprobe (cfg `textprobe=1`) hides the message windows: the first screenshots showed panels cut at
+  x 160 - that was the left edge of open message windows, not the panel (the chunky pixels proved it).
+- Native MorphOS PPC (commit b11ea71): `build/build-morphos.sh`, WSL Ubuntu-24, morphos-cross GCC 15,
+  wrapper `C:\temp\amiga_eu2\mos.sh` -> `C:\temp\amiga_eu2\mos\eu2_mos` (1.4 MB ELF PPC) + `eu2_mos.info`.
+  QEMU lab `E:\morphos_eu2` (MorphOS 3.20): RTG deep 800x600 32-bit WriteLUTPixelArray, ahi.device, music
+  thread on, 2 tracks, 0 underruns, campaign to 1493, rc=0 (log `C:\temp\amiga_eu2\mos\eu2_mos-qemu.log`).
+- The bug the first runs showed: the screen froze exactly at autoexit (150 s) and the process never
+  ended. The music process was created without `NP_CodeType, CODETYPE_PPC`, so MorphOS ran the PPC entry
+  as 68k code and MusicThreadStop waited for it forever. With the tag: clean exit. 68k unchanged, re-checked.
+- Lab pitfalls: copying a growing log to `ide0:` (vvfat) while the game runs killed QEMU; the game's own
+  snap (ReadPixelArray8) does not work on a truecolour screen ("not supported" on the serial log) - use
+  the QEMU monitor screendump.
+
 ## 2026-11-11 — diplomacy shields, stability medallion, right-click menu, wheel, messages (user list 1-11)
 
 - Diplomatic map modes (MM_DIPLOMATIC / MM_RELATIONS, eu2.exe 0x47fd20): owner shield (shield_<tag>.bmp

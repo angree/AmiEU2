@@ -35,6 +35,10 @@ static struct StackSwapStruct g_sss;
 static APTR g_stk;
 static int g_rc;
 
+#ifdef __MORPHOS__
+/* native PPC: crt0 of the MorphOS libnix switches to __stack by itself (!instrukcje 45); StackSwap would swap the 68k one */
+int main(void) { return eu2_main(); }
+#else
 int main(void)
 {
 	struct Task *t = FindTask(NULL);
@@ -50,3 +54,4 @@ int main(void)
 	FreeVec(g_stk);
 	return g_rc;
 }
+#endif

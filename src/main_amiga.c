@@ -3403,7 +3403,7 @@ int eu2_main(void)
 
 	remove(LOGFILE);                                   /* freopen("w") does not truncate here */
 	freopen(LOGFILE, "w", stdout);
-	logf_("AmiEU2 %s built: %s %s", EU2_VERSION, __DATE__, __TIME__);
+	logf_("AmiEU2 %s %s built: %s %s", EU2_VERSION, EU2_CPU, __DATE__, __TIME__);
 	amiga_trap_install();
 	read_cfg(&cfg);
 	opts_load(&g_opts, OPTSFILE);
@@ -3417,7 +3417,7 @@ int eu2_main(void)
 	want = !strcmp(cfg.gfx, "rtg") ? AMIGAGFX_BACKEND_RTG : AMIGAGFX_BACKEND_AGA;
 	w = want == AMIGAGFX_BACKEND_RTG ? cfg.rtg_w : 640;
 	h = want == AMIGAGFX_BACKEND_RTG ? cfg.rtg_h : 480;
-	amigagfx_set_screen_title("AmiEU2 68K " EU2_VERSION);
+	amigagfx_set_screen_title("AmiEU2 " EU2_CPU " " EU2_VERSION);
 	amigagfx_set_rtg_depth(cfg.rtg_bits);
 	if (amigagfx_open(w, h, cfg.titlebar, want)) { fatal_("Cannot open a %dx%d screen.", w, h); return 20; }
 	if (amigagfx_backend() != want && (w != 800 || h != 600)) {          /* no such RTG mode: the 800x600 the original had */
